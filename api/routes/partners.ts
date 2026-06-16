@@ -7,7 +7,7 @@ const router = Router()
 
 router.use(authMiddleware)
 
-router.get('/', async (req: AuthRequest, res: Response): Promise<void> => {
+router.get('/', requireRole('admin', 'producer'), async (req: AuthRequest, res: Response): Promise<void> => {
   try {
     const page = parseInt(req.query.page as string) || 1
     const pageSize = parseInt(req.query.pageSize as string) || 10
@@ -31,6 +31,15 @@ router.get('/', async (req: AuthRequest, res: Response): Promise<void> => {
 router.get('/:id', async (req: AuthRequest, res: Response): Promise<void> => {
   try {
     const { id } = req.params
+
+    if (req.user?.role === 'partner' && req.user.partnerId !== id) {
+      res.status(403).json({
+        success: false,
+        error: '您没有访问该合作方信息的权限',
+      })
+      return
+    }
+
     const partner = partnerService.getById(id)
 
     if (!partner) {

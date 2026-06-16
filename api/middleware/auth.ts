@@ -27,7 +27,11 @@ export const generateToken = (user: User): string => {
     JSON.stringify({
       id: user.id,
       username: user.username,
+      name: user.name,
       role: user.role,
+      partnerId: user.partnerId,
+      email: user.email,
+      phone: user.phone,
       exp: Math.floor(Date.now() / 1000) + 24 * 60 * 60,
     }),
   )
@@ -35,7 +39,7 @@ export const generateToken = (user: User): string => {
   return `${header}.${payload}.${signature}`
 }
 
-export const verifyToken = (token: string): { id: string; username: string; role: UserRole } | null => {
+export const verifyToken = (token: string): User | null => {
   try {
     const parts = token.split('.')
     if (parts.length !== 3) return null
@@ -50,7 +54,7 @@ export const verifyToken = (token: string): { id: string; username: string; role
       return null
     }
 
-    return decoded
+    return decoded as User
   } catch {
     return null
   }

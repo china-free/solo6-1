@@ -7,7 +7,7 @@ const router = Router()
 
 router.use(authMiddleware)
 
-router.get('/', async (req: Request, res: Response): Promise<void> => {
+router.get('/', async (req: AuthRequest, res: Response): Promise<void> => {
   try {
     const page = parseInt(req.query.page as string) || 1
     const pageSize = parseInt(req.query.pageSize as string) || 10
@@ -15,7 +15,12 @@ router.get('/', async (req: Request, res: Response): Promise<void> => {
     const status = req.query.status as string | undefined
     const search = req.query.search as string | undefined
 
-    const result = materialService.getAll(page, pageSize, { type, status, search })
+    let partnerId: string | undefined
+    if (req.user?.role === 'partner') {
+      partnerId = req.user.partnerId
+    }
+
+    const result = materialService.getAll(page, pageSize, { type, status, search, partnerId })
 
     res.json({
       success: true,
@@ -29,7 +34,7 @@ router.get('/', async (req: Request, res: Response): Promise<void> => {
   }
 })
 
-router.get('/:id', async (req: Request, res: Response): Promise<void> => {
+router.get('/:id', async (req: AuthRequest, res: Response): Promise<void> => {
   try {
     const { id } = req.params
     const material = materialService.getById(id)
@@ -40,6 +45,17 @@ router.get('/:id', async (req: Request, res: Response): Promise<void> => {
         error: '素材不存在',
       })
       return
+    }
+
+    if (req.user?.role === 'partner') {
+      const partnerId = req.user.partnerId
+      if (!partnerId || !materialService.isPartnerAuthorized(id, partnerId)) {
+        res.status(403).json({
+          success: false,
+          error: '您没有访问该素材的权限',
+        })
+        return
+      }
     }
 
     res.json({

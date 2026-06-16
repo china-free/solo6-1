@@ -185,7 +185,7 @@ router.post('/:id/revoke', requireRole('admin', 'producer'), async (req: AuthReq
   }
 })
 
-router.post('/:id/renew', requireRole('admin', 'producer'), async (req: AuthRequest, res: Response): Promise<void> => {
+router.post('/:id/renew', async (req: AuthRequest, res: Response): Promise<void> => {
   try {
     const { id } = req.params
     const { endDate } = req.body as { endDate: string }
@@ -198,8 +198,7 @@ router.post('/:id/renew', requireRole('admin', 'producer'), async (req: AuthRequ
       return
     }
 
-    const auth = authorizationService.renew(id, endDate)
-
+    const auth = authorizationService.getById(id)
     if (!auth) {
       res.status(404).json({
         success: false,
@@ -208,9 +207,36 @@ router.post('/:id/renew', requireRole('admin', 'producer'), async (req: AuthRequ
       return
     }
 
+    if (req.user?.role === 'partner' && auth.partnerId !== req.user.partnerId) {
+      res.status(403).json({
+        success: false,
+        error: '您没有对该授权进行续期的权限',
+      })
+      return
+    }
+
+    if (req.user?.role === 'partner') {
+      const updated = authorizationService.update(id, { status: 'pending_renewal' })
+      if (!updated) {
+        res.status(500).json({
+          success: false,
+          error: '提交续期申请失败',
+        })
+        return
+      }
+      res.json({
+        success: true,
+        data: updated,
+        message: '续期申请已提交，等待管理员审核',
+      })
+      return
+    }
+
+    const updatedAuth = authorizationService.renew(id, endDate)
+
     res.json({
       success: true,
-      data: auth,
+      data: updatedAuth,
     })
   } catch (error) {
     res.status(500).json({

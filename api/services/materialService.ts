@@ -1,7 +1,8 @@
-import { mockMaterials } from '../data/mockData.js'
+import { mockMaterials, mockAuthorizations } from '../data/mockData.js'
 import type { Material, MaterialCreateInput, MaterialUpdateInput, PaginatedResponse } from '../../shared/index.js'
 
 let materials = [...mockMaterials]
+let authorizations = [...mockAuthorizations]
 let nextId = materials.length + 1
 
 const generateId = (): string => {
@@ -12,9 +13,16 @@ export const materialService = {
   getAll(
     page: number = 1,
     pageSize: number = 10,
-    filters?: { type?: string; status?: string; search?: string },
+    filters?: { type?: string; status?: string; search?: string; partnerId?: string },
   ): PaginatedResponse<Material> {
     let filtered = [...materials]
+
+    if (filters?.partnerId) {
+      const authorizedMaterialIds = authorizations
+        .filter((a) => a.partnerId === filters.partnerId && a.status !== 'revoked')
+        .map((a) => a.materialId)
+      filtered = filtered.filter((m) => authorizedMaterialIds.includes(m.id))
+    }
 
     if (filters?.type) {
       filtered = filtered.filter((m) => m.type === filters.type)
@@ -43,6 +51,18 @@ export const materialService = {
 
   getById(id: string): Material | null {
     return materials.find((m) => m.id === id) || null
+  },
+
+  isPartnerAuthorized(materialId: string, partnerId: string): boolean {
+    return authorizations.some(
+      (a) => a.materialId === materialId && a.partnerId === partnerId && a.status !== 'revoked',
+    )
+  },
+
+  getAuthorizedMaterialIds(partnerId: string): string[] {
+    return authorizations
+      .filter((a) => a.partnerId === partnerId && a.status !== 'revoked')
+      .map((a) => a.materialId)
   },
 
   create(input: MaterialCreateInput, createdBy: string): Material {

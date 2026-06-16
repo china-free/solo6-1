@@ -74,6 +74,7 @@ router.post('/', async (req: AuthRequest, res: Response): Promise<void> => {
     const input = req.body as BorrowCreateInput
     const userId = req.user?.id
     const userName = req.user?.name
+    const userRole = req.user?.role
 
     if (!userId || !userName) {
       res.status(401).json({
@@ -98,6 +99,17 @@ router.post('/', async (req: AuthRequest, res: Response): Promise<void> => {
         error: '素材不存在',
       })
       return
+    }
+
+    if (userRole === 'partner') {
+      const partnerId = req.user?.partnerId
+      if (!partnerId || !materialService.isPartnerAuthorized(input.materialId, partnerId)) {
+        res.status(403).json({
+          success: false,
+          error: '您没有借调该素材的权限，该素材未授权给您的合作方',
+        })
+        return
+      }
     }
 
     const borrow = borrowService.create(input, userId, userName)
