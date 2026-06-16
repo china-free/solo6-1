@@ -10,12 +10,17 @@ import {
   Activity,
   RefreshCw,
   ChevronRight,
+  User,
+  CalendarDays,
+  AlertCircle,
+  FileImage,
 } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 import { useDashboard } from '@/hooks/useDashboard'
 import { useAuthStore } from '@/store'
-import { formatDate, formatRelativeTime } from '@/utils/format'
+import { formatDate, formatRelativeTime, calcDurationDays, formatDurationDays, calcDaysRemaining } from '@/utils/format'
 import { cn } from '@/lib/utils'
+import { CurrentStageBadge } from '@/components/ui/BorrowProcessTimeline'
 
 interface StatCardProps {
   title: string
@@ -131,6 +136,104 @@ export default function Dashboard() {
           <StatCard key={index} {...card} />
         ))}
       </div>
+
+      {isAdminOrProducer && (
+        <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-6">
+          <div className="flex items-center justify-between mb-4">
+            <h2 className="text-lg font-semibold text-gray-900 flex items-center gap-2">
+              <ClipboardList className="w-5 h-5 text-amber-500" />
+              在借素材一览
+            </h2>
+            <button
+              onClick={() => navigate('/borrow')}
+              className="text-sm text-blue-500 hover:text-blue-600 flex items-center gap-1"
+            >
+              查看全部
+              <ChevronRight className="w-4 h-4" />
+            </button>
+          </div>
+          <div className="space-y-3 max-h-[320px] overflow-y-auto">
+            {data.activeBorrows.length === 0 ? (
+              <div className="text-center py-8 text-gray-400">
+                <CheckCircle className="w-12 h-12 mx-auto mb-2 text-green-400" />
+                <p>当前没有借出的素材</p>
+              </div>
+            ) : (
+              data.activeBorrows.map((borrow) => {
+                const borrowDays = borrow.approvedAt
+                  ? calcDurationDays(borrow.approvedAt)
+                  : 0
+                const daysLeft = calcDaysRemaining(borrow.expectedReturnDate)
+                const isOverdue = daysLeft < 0
+                const isWarning = !isOverdue && daysLeft <= 3
+                return (
+                  <div
+                    key={borrow.id}
+                    className="flex items-center justify-between p-3 bg-gray-50 rounded-lg hover:bg-gray-100 transition-colors cursor-pointer"
+                    onClick={() => navigate(`/materials/${borrow.materialId}`)}
+                  >
+                    <div className="flex items-center gap-3 flex-1 min-w-0">
+                      <div className="h-10 w-14 flex-shrink-0 overflow-hidden rounded bg-gray-200 flex items-center justify-center">
+                        {borrow.materialThumbnail ? (
+                          <img
+                            src={borrow.materialThumbnail}
+                            alt={borrow.materialTitle}
+                            className="h-full w-full object-cover"
+                          />
+                        ) : (
+                          <FileImage className="h-5 w-5 text-gray-400" />
+                        )}
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <p className="font-medium text-gray-900 text-sm truncate">
+                            {borrow.materialTitle}
+                          </p>
+                          <CurrentStageBadge
+                            status={borrow.status}
+                            requesterName={borrow.requesterName}
+                          />
+                        </div>
+                        <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-xs text-gray-500">
+                          <span className="inline-flex items-center gap-1">
+                            <User className="w-3 h-3" />
+                            {borrow.requesterName}
+                          </span>
+                          <span className="inline-flex items-center gap-1">
+                            <CalendarDays className="w-3 h-3" />
+                            {borrow.projectName}
+                          </span>
+                          <span className="inline-flex items-center gap-1">
+                            <Clock className="w-3 h-3" />
+                            已借 {formatDurationDays(borrowDays)}
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+                    <div className="flex-shrink-0 ml-3">
+                      {isOverdue ? (
+                        <span className="inline-flex items-center gap-1 px-2 py-1 text-xs font-medium bg-red-50 text-red-700 rounded-md border border-red-100">
+                          <AlertCircle className="w-3 h-3" />
+                          已逾期 {Math.abs(daysLeft)} 天
+                        </span>
+                      ) : isWarning ? (
+                        <span className="inline-flex items-center gap-1 px-2 py-1 text-xs font-medium bg-amber-50 text-amber-700 rounded-md border border-amber-100">
+                          <AlertCircle className="w-3 h-3" />
+                          {daysLeft === 0 ? '今日到期' : `${daysLeft} 天后到期`}
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1 px-2 py-1 text-xs font-medium bg-green-50 text-green-700 rounded-md">
+                          {daysLeft} 天后归还
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                )
+              })
+            )}
+          </div>
+        </div>
+      )}
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         {isAdminOrProducer && (

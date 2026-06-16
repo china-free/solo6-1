@@ -5,6 +5,7 @@ import type { DashboardStats, BorrowRequest, Authorization, PaginatedResponse } 
 export interface DashboardData {
   stats: DashboardStats | null
   pendingRequests: BorrowRequest[]
+  activeBorrows: BorrowRequest[]
   expiringItems: Array<{
     id: string
     type: 'borrow' | 'authorization'
@@ -26,6 +27,7 @@ export function useDashboard() {
   const [data, setData] = useState<DashboardData>({
     stats: null,
     pendingRequests: [],
+    activeBorrows: [],
     expiringItems: [],
     recentActivities: [],
   })
@@ -95,6 +97,19 @@ export function useDashboard() {
     }
   }, [])
 
+  const fetchActiveBorrows = useCallback(async () => {
+    try {
+      const result = await api.get<PaginatedResponse<BorrowRequest>>('/borrow', {
+        status: 'approved',
+        pageSize: 10,
+      })
+      return result.items
+    } catch (err) {
+      console.error('获取在借素材失败:', err)
+      return []
+    }
+  }, [])
+
   const fetchRecentActivities = useCallback(async () => {
     try {
       const [borrowsResult, authsResult] = await Promise.all([
@@ -154,10 +169,11 @@ export function useDashboard() {
     setLoading(true)
     setError(null)
     try {
-      const [stats, pendingRequests, expiringAuths, expiringBorrows, recentActivities] =
+      const [stats, pendingRequests, activeBorrows, expiringAuths, expiringBorrows, recentActivities] =
         await Promise.all([
           fetchStats(),
           fetchPendingRequests(),
+          fetchActiveBorrows(),
           fetchExpiringAuthorizations(),
           fetchBorrowsForReturn(),
           fetchRecentActivities(),
@@ -185,6 +201,7 @@ export function useDashboard() {
       setData({
         stats,
         pendingRequests,
+        activeBorrows,
         expiringItems,
         recentActivities,
       })

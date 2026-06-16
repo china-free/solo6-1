@@ -11,28 +11,26 @@ import {
   Eye,
   Loader2,
   FileImage,
+  Clock,
+  User,
+  CalendarDays,
+  AlertCircle,
 } from 'lucide-react'
 import { useBorrow } from '@/hooks/useBorrow'
 import { useAuthStore } from '@/store'
-import { formatDate } from '@/utils/format'
+import { formatDate, calcDurationDays, formatDurationDays, calcDaysRemaining } from '@/utils/format'
+import { BorrowProcessTimeline, CurrentStageBadge } from '@/components/ui/BorrowProcessTimeline'
+import { cn } from '@/lib/utils'
 import type { BorrowRequest, BorrowStatus } from '@/types'
 
 const statusTabs: { key: string; label: string; value: BorrowStatus | '' }[] = [
-  { key: 'all', label: '全部', value: '' },
+  { key: 'all', label: '全部流程', value: '' },
+  { key: 'in_progress', label: '进行中', value: 'in_progress' as unknown as BorrowStatus },
   { key: 'pending', label: '待审批', value: 'pending' },
-  { key: 'approved', label: '已通过', value: 'approved' },
-  { key: 'rejected', label: '已驳回', value: 'rejected' },
-  { key: 'returned', label: '待归还', value: 'returned' },
-  { key: 'confirmed', label: '已完成', value: 'confirmed' },
+  { key: 'approved', label: '使用中', value: 'approved' },
+  { key: 'returned', label: '待回收', value: 'returned' },
+  { key: 'done', label: '已完成', value: 'done' as unknown as BorrowStatus },
 ]
-
-const statusConfig: Record<BorrowStatus, { label: string; className: string }> = {
-  pending: { label: '待审批', className: 'bg-yellow-100 text-yellow-800' },
-  approved: { label: '已通过', className: 'bg-blue-100 text-blue-800' },
-  rejected: { label: '已驳回', className: 'bg-red-100 text-red-800' },
-  returned: { label: '待归还', className: 'bg-orange-100 text-orange-800' },
-  confirmed: { label: '已完成', className: 'bg-green-100 text-green-800' },
-}
 
 export default function BorrowList() {
   const navigate = useNavigate()
@@ -45,6 +43,7 @@ export default function BorrowList() {
   const [pageSize] = useState(10)
   const [activeTab, setActiveTab] = useState<string>('all')
   const [searchKeyword, setSearchKeyword] = useState('')
+  const [expandedId, setExpandedId] = useState<string | null>(null)
 
   const isAdmin = hasRole('admin')
   const isProducer = hasRole('producer')
@@ -53,13 +52,35 @@ export default function BorrowList() {
 
   const fetchList = async () => {
     try {
-      const statusFilter = statusTabs.find((t) => t.key === activeTab)?.value
+      const tabKey = statusTabs.find((t) => t.key === activeTab)?.key
+      let statusFilter: BorrowStatus | undefined
+
+      if (tabKey === 'in_progress') {
+        statusFilter = undefined
+      } else if (tabKey === 'done') {
+        statusFilter = undefined
+      } else {
+        statusFilter = statusTabs.find((t) => t.key === activeTab)?.value || undefined
+        if (statusFilter === ('in_progress' as unknown as BorrowStatus)) {
+          statusFilter = undefined
+        }
+      }
+
       const data = await getBorrowList({
         page,
         pageSize,
-        status: statusFilter || undefined,
+        status: statusFilter,
       })
-      setList(data.items || [])
+
+      let items = data.items || []
+
+      if (tabKey === 'in_progress') {
+        items = items.filter((b) => ['pending', 'approved', 'returned'].includes(b.status))
+      } else if (tabKey === 'done') {
+        items = items.filter((b) => ['rejected', 'confirmed'].includes(b.status))
+      }
+
+      setList(items)
       setTotal(data.total || 0)
     } catch {
       // error handled in hook
@@ -120,31 +141,61 @@ export default function BorrowList() {
       )
     : list
 
+  const getBorrowDuration = (borrow: BorrowRequest) => {
+    if (borrow.status === 'confirmed' && borrow.actualReturnDate && borrow.approvedAt) {
+      return formatDurationDays(calcDurationDays(borrow.approvedAt, borrow.actualReturnDate))
+    }
+    if (borrow.status === 'approved' && borrow.approvedAt) {
+      return formatDurationDays(calcDurationDays(borrow.approvedAt))
+    }
+    return null
+  }
+
+  const getOverdueInfo = (borrow: BorrowRequest) => {
+    if (borrow.status !== 'approved') return null
+    const daysLeft = calcDaysRemaining(borrow.expectedReturnDate)
+    if (daysLeft < 0) {
+      return { overdue: true, days: Math.abs(daysLeft), text: `已逾期 ${Math.abs(daysLeft)} 天` }
+    }
+    if (daysLeft <= 3) {
+      return { overdue: false, days: daysLeft, text: daysLeft === 0 ? '今日到期' : `${daysLeft} 天后到期` }
+    }
+    return null
+  }
+
+  const toggleExpand = (id: string) => {
+    setExpandedId(expandedId === id ? null : id)
+  }
+
   return (
     <div className="p-6">
-      <div className="mb-6 flex items-center justify-between">
-        <h1 className="text-2xl font-bold text-gray-900">借调管理</h1>
+      <div className="mb-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-bold text-gray-900">借调过程</h1>
+          <p className="text-gray-500 text-sm mt-1">追踪素材借调全流程，查看当前在谁手里、卡在哪个环节</p>
+        </div>
         <button
           onClick={() => navigate('/borrow/apply')}
-          className="flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-white hover:bg-blue-700 transition-colors"
+          className="flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-white hover:bg-blue-700 transition-colors self-start"
         >
           <Plus size={18} />
-          发起申请
+          发起借调
         </button>
       </div>
 
-      <div className="bg-white rounded-lg shadow-sm border">
-        <div className="border-b px-4 py-3">
+      <div className="bg-white rounded-xl shadow-sm border border-gray-100 overflow-hidden">
+        <div className="border-b border-gray-100 px-4 py-3">
           <div className="flex flex-wrap gap-2">
             {statusTabs.map((tab) => (
               <button
                 key={tab.key}
                 onClick={() => handleTabChange(tab.key)}
-                className={`px-4 py-2 rounded-md text-sm font-medium transition-colors ${
+                className={cn(
+                  'px-4 py-2 rounded-md text-sm font-medium transition-colors',
                   activeTab === tab.key
                     ? 'bg-blue-100 text-blue-700'
                     : 'text-gray-600 hover:bg-gray-100'
-                }`}
+                )}
               >
                 {tab.label}
               </button>
@@ -152,7 +203,7 @@ export default function BorrowList() {
           </div>
         </div>
 
-        <div className="p-4 border-b">
+        <div className="p-4 border-b border-gray-100">
           <div className="relative max-w-md">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" size={18} />
             <input
@@ -165,56 +216,38 @@ export default function BorrowList() {
           </div>
         </div>
 
-        <div className="overflow-x-auto">
-          <table className="w-full">
-            <thead className="bg-gray-50">
-              <tr>
-                <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
-                  素材
-                </th>
-                <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
-                  申请人
-                </th>
-                <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
-                  项目名称
-                </th>
-                <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
-                  用途
-                </th>
-                <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
-                  申请时间
-                </th>
-                <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
-                  预计归还
-                </th>
-                <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
-                  状态
-                </th>
-                <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
-                  操作
-                </th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-gray-200">
-              {loading ? (
-                <tr>
-                  <td colSpan={8} className="px-4 py-12 text-center">
-                    <Loader2 className="mx-auto h-8 w-8 animate-spin text-blue-600" />
-                    <p className="mt-2 text-gray-500">加载中...</p>
-                  </td>
-                </tr>
-              ) : filteredList.length === 0 ? (
-                <tr>
-                  <td colSpan={8} className="px-4 py-12 text-center text-gray-500">
-                    暂无数据
-                  </td>
-                </tr>
-              ) : (
-                filteredList.map((item) => (
-                  <tr key={item.id} className="hover:bg-gray-50">
-                    <td className="px-4 py-3">
-                      <div className="flex items-center gap-3">
-                        <div className="h-12 w-16 flex-shrink-0 overflow-hidden rounded bg-gray-100 flex items-center justify-center">
+        <div className="p-4 space-y-4 max-h-[calc(100vh-340px)] overflow-y-auto">
+          {loading ? (
+            <div className="py-16 text-center">
+              <Loader2 className="mx-auto h-8 w-8 animate-spin text-blue-600" />
+              <p className="mt-2 text-gray-500">加载中...</p>
+            </div>
+          ) : filteredList.length === 0 ? (
+            <div className="py-16 text-center text-gray-500">
+              <FileImage className="mx-auto h-12 w-12 text-gray-300 mb-3" />
+              <p>暂无借调记录</p>
+            </div>
+          ) : (
+            filteredList.map((item) => {
+              const duration = getBorrowDuration(item)
+              const overdueInfo = getOverdueInfo(item)
+              const isExpanded = expandedId === item.id
+
+              return (
+                <div
+                  key={item.id}
+                  className={cn(
+                    'border rounded-xl transition-all overflow-hidden',
+                    isExpanded ? 'border-blue-200 bg-blue-50/30' : 'border-gray-200 hover:border-gray-300'
+                  )}
+                >
+                  <div
+                    className="p-4 cursor-pointer"
+                    onClick={() => toggleExpand(item.id)}
+                  >
+                    <div className="flex flex-col lg:flex-row lg:items-start gap-4">
+                      <div className="flex items-start gap-3 flex-1 min-w-0">
+                        <div className="h-16 w-24 flex-shrink-0 overflow-hidden rounded-lg bg-gray-100 flex items-center justify-center">
                           {item.materialThumbnail ? (
                             <img
                               src={item.materialThumbnail}
@@ -222,95 +255,171 @@ export default function BorrowList() {
                               className="h-full w-full object-cover"
                             />
                           ) : (
-                            <FileImage className="h-6 w-6 text-gray-400" />
+                            <FileImage className="h-8 w-8 text-gray-400" />
                           )}
                         </div>
-                        <span className="text-sm font-medium text-gray-900">
-                          {item.materialTitle}
-                        </span>
+                        <div className="flex-1 min-w-0">
+                          <div className="flex items-start gap-2 flex-wrap">
+                            <h3 className="font-semibold text-gray-900 truncate">
+                              {item.materialTitle}
+                            </h3>
+                            <CurrentStageBadge status={item.status} requesterName={item.requesterName} />
+                            {overdueInfo && (
+                              <span
+                                className={cn(
+                                  'inline-flex items-center gap-1 px-2 py-0.5 rounded-lg border text-xs font-medium',
+                                  overdueInfo.overdue
+                                    ? 'bg-red-50 text-red-700 border-red-200'
+                                    : 'bg-amber-50 text-amber-700 border-amber-200'
+                                )}
+                              >
+                                <AlertCircle className="w-3 h-3" />
+                                {overdueInfo.text}
+                              </span>
+                            )}
+                          </div>
+                          <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-sm text-gray-500">
+                            <span className="inline-flex items-center gap-1">
+                              <User className="w-3.5 h-3.5" />
+                              {item.requesterName}
+                            </span>
+                            <span className="inline-flex items-center gap-1">
+                              <CalendarDays className="w-3.5 h-3.5" />
+                              {item.projectName}
+                            </span>
+                            {duration && (
+                              <span className="inline-flex items-center gap-1">
+                                <Clock className="w-3.5 h-3.5" />
+                                已借调 {duration}
+                              </span>
+                            )}
+                            <span className="inline-flex items-center gap-1">
+                              <Eye className="w-3.5 h-3.5" />
+                              {formatDate(item.expectedReturnDate, 'YYYY-MM-DD')} 到期
+                            </span>
+                          </div>
+                        </div>
                       </div>
-                    </td>
-                    <td className="px-4 py-3 text-sm text-gray-600">
-                      {item.requesterName}
-                    </td>
-                    <td className="px-4 py-3 text-sm text-gray-600">
-                      {item.projectName}
-                    </td>
-                    <td className="px-4 py-3 text-sm text-gray-600 max-w-xs truncate">
-                      {item.purpose}
-                    </td>
-                    <td className="px-4 py-3 text-sm text-gray-600">
-                      {formatDate(item.createdAt, 'YYYY-MM-DD')}
-                    </td>
-                    <td className="px-4 py-3 text-sm text-gray-600">
-                      {formatDate(item.expectedReturnDate, 'YYYY-MM-DD')}
-                    </td>
-                    <td className="px-4 py-3">
-                      <span
-                        className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium ${statusConfig[item.status].className}`}
-                      >
-                        {statusConfig[item.status].label}
-                      </span>
-                    </td>
-                    <td className="px-4 py-3">
-                      <div className="flex items-center gap-2">
-                        <button
-                          onClick={() => {}}
-                          className="text-gray-500 hover:text-blue-600 transition-colors"
-                          title="查看详情"
-                        >
-                          <Eye size={16} />
-                        </button>
 
+                      <div className="flex items-center gap-2 lg:flex-shrink-0">
                         {canApprove && item.status === 'pending' && (
                           <>
                             <button
-                              onClick={() => handleApprove(item.id, true)}
-                              className="text-green-600 hover:text-green-700 transition-colors"
-                              title="通过"
+                              onClick={(e) => {
+                                e.stopPropagation()
+                                handleApprove(item.id, true)
+                              }}
+                              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-sm font-medium bg-green-50 text-green-700 hover:bg-green-100 transition-colors"
                             >
                               <Check size={16} />
+                              通过
                             </button>
                             <button
-                              onClick={() => handleApprove(item.id, false)}
-                              className="text-red-600 hover:text-red-700 transition-colors"
-                              title="驳回"
+                              onClick={(e) => {
+                                e.stopPropagation()
+                                handleApprove(item.id, false)
+                              }}
+                              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-sm font-medium bg-red-50 text-red-700 hover:bg-red-100 transition-colors"
                             >
                               <X size={16} />
+                              驳回
                             </button>
                           </>
                         )}
 
                         {canReturn && item.status === 'approved' && item.requesterId === user?.id && (
                           <button
-                            onClick={() => handleReturn(item.id)}
-                            className="text-orange-600 hover:text-orange-700 transition-colors"
-                            title="归还"
+                            onClick={(e) => {
+                              e.stopPropagation()
+                              handleReturn(item.id)
+                            }}
+                            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-sm font-medium bg-orange-50 text-orange-700 hover:bg-orange-100 transition-colors"
                           >
                             <RotateCcw size={16} />
+                            归还
                           </button>
                         )}
 
                         {canApprove && item.status === 'returned' && (
                           <button
-                            onClick={() => handleConfirmReturn(item.id)}
-                            className="text-green-600 hover:text-green-700 transition-colors"
-                            title="确认归还"
+                            onClick={(e) => {
+                              e.stopPropagation()
+                              handleConfirmReturn(item.id)
+                            }}
+                            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-sm font-medium bg-green-50 text-green-700 hover:bg-green-100 transition-colors"
                           >
                             <Check size={16} />
+                            确认回收
                           </button>
                         )}
                       </div>
-                    </td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
+                    </div>
+                  </div>
+
+                  {isExpanded && (
+                    <div className="border-t border-gray-100 p-4 bg-gray-50/50">
+                      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                        <div>
+                          <h4 className="text-sm font-medium text-gray-700 mb-2">借调详情</h4>
+                          <div className="space-y-2 text-sm bg-white rounded-lg p-4 border border-gray-100">
+                            <div className="flex justify-between">
+                              <span className="text-gray-500">项目名称</span>
+                              <span className="text-gray-900 font-medium">{item.projectName}</span>
+                            </div>
+                            <div className="flex justify-between">
+                              <span className="text-gray-500">申请人</span>
+                              <span className="text-gray-900 font-medium">{item.requesterName}</span>
+                            </div>
+                            <div className="flex justify-between">
+                              <span className="text-gray-500">申请时间</span>
+                              <span className="text-gray-900 font-medium">
+                                {formatDate(item.createdAt, 'YYYY-MM-DD HH:mm')}
+                              </span>
+                            </div>
+                            <div className="flex justify-between">
+                              <span className="text-gray-500">预计归还</span>
+                              <span className="text-gray-900 font-medium">
+                                {formatDate(item.expectedReturnDate, 'YYYY-MM-DD')}
+                              </span>
+                            </div>
+                            {item.actualReturnDate && (
+                              <div className="flex justify-between">
+                                <span className="text-gray-500">实际归还</span>
+                                <span className="text-gray-900 font-medium">
+                                  {formatDate(item.actualReturnDate, 'YYYY-MM-DD HH:mm')}
+                                </span>
+                              </div>
+                            )}
+                            <div className="pt-2 border-t border-gray-100">
+                              <span className="text-gray-500 block mb-1">用途说明</span>
+                              <span className="text-gray-700">{item.purpose}</span>
+                            </div>
+                            {item.approvalComment && (
+                              <div className="pt-2 border-t border-gray-100">
+                                <span className="text-gray-500 block mb-1">审批意见</span>
+                                <span className="text-gray-700">{item.approvalComment}</span>
+                              </div>
+                            )}
+                          </div>
+                        </div>
+
+                        <div>
+                          <h4 className="text-sm font-medium text-gray-700 mb-2">流程追踪</h4>
+                          <div className="bg-white rounded-lg p-4 border border-gray-100">
+                            <BorrowProcessTimeline borrow={item} />
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )
+            })
+          )}
         </div>
 
         {totalPages > 0 && (
-          <div className="flex items-center justify-between px-4 py-3 border-t">
+          <div className="flex items-center justify-between px-4 py-3 border-t border-gray-100">
             <div className="text-sm text-gray-500">
               共 {total} 条，第 {page} / {totalPages} 页
             </div>

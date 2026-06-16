@@ -19,12 +19,16 @@ import {
   AlertTriangle,
   RefreshCw,
   FileEdit,
+  User,
+  CalendarDays,
+  AlertCircle,
 } from 'lucide-react'
 import { useMaterialDetail, useMaterials } from '@/hooks/useMaterials'
 import { useAuthStore } from '@/store'
 import { api } from '@/utils/request'
-import { formatDate, formatFileSize } from '@/utils/format'
+import { formatDate, formatFileSize, calcDurationDays, formatDurationDays, calcDaysRemaining } from '@/utils/format'
 import { cn } from '@/lib/utils'
+import { BorrowProcessTimeline, CurrentStageBadge } from '@/components/ui/BorrowProcessTimeline'
 import type { Material, BorrowRequest, Authorization, PaginatedResponse } from '../../types'
 
 type TabType = 'info' | 'authorizations' | 'borrows'
@@ -235,6 +239,55 @@ export default function MaterialDetail() {
             </div>
 
             <p className="text-gray-600 text-sm mb-4">{material.description}</p>
+
+            {borrows.length > 0 && borrows.some(b => ['pending', 'approved', 'returned'].includes(b.status)) && (() => {
+              const activeBorrow = borrows.find(b => ['pending', 'approved', 'returned'].includes(b.status))
+              if (!activeBorrow) return null
+              const isInUse = activeBorrow.status === 'approved'
+              const duration = isInUse && activeBorrow.approvedAt
+                ? formatDurationDays(calcDurationDays(activeBorrow.approvedAt))
+                : null
+              const daysLeft = isInUse ? calcDaysRemaining(activeBorrow.expectedReturnDate) : null
+              return (
+                <div className="mb-4 p-3 bg-blue-50 border border-blue-100 rounded-lg">
+                  <div className="flex items-center gap-2 mb-2">
+                    <span className="text-sm font-medium text-blue-700">当前借调状态</span>
+                    <CurrentStageBadge status={activeBorrow.status} requesterName={activeBorrow.requesterName} />
+                  </div>
+                  <div className="space-y-1 text-sm">
+                    <div className="flex items-center gap-2 text-gray-600">
+                      <User className="w-3.5 h-3.5" />
+                      <span>借用人: {activeBorrow.requesterName}</span>
+                    </div>
+                    <div className="flex items-center gap-2 text-gray-600">
+                      <CalendarDays className="w-3.5 h-3.5" />
+                      <span>项目: {activeBorrow.projectName}</span>
+                    </div>
+                    {duration && (
+                      <div className="flex items-center gap-2 text-gray-600">
+                        <Clock className="w-3.5 h-3.5" />
+                        <span>已借用: {duration}</span>
+                      </div>
+                    )}
+                    {daysLeft !== null && (
+                      <div className={cn(
+                        'flex items-center gap-2',
+                        daysLeft < 0 ? 'text-red-600' : daysLeft <= 3 ? 'text-amber-600' : 'text-gray-600'
+                      )}>
+                        <AlertCircle className="w-3.5 h-3.5" />
+                        <span>
+                          {daysLeft < 0
+                            ? `已逾期 ${Math.abs(daysLeft)} 天`
+                            : daysLeft === 0
+                              ? '今日到期'
+                              : `预计 ${daysLeft} 天后归还`}
+                        </span>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )
+            })()}
 
             {material.tags.length > 0 && (
               <div>
@@ -483,60 +536,76 @@ export default function MaterialDetail() {
                       <p>暂无借调记录</p>
                     </div>
                   ) : (
-                    <div className="space-y-4">
+                    <div className="space-y-5">
                       {borrows.map((borrow) => {
-                        const borrowStatus = borrowStatusMap[borrow.status]
+                        const duration = borrow.status === 'confirmed' && borrow.actualReturnDate && borrow.approvedAt
+                          ? formatDurationDays(calcDurationDays(borrow.approvedAt, borrow.actualReturnDate))
+                          : borrow.status === 'approved' && borrow.approvedAt
+                            ? formatDurationDays(calcDurationDays(borrow.approvedAt))
+                            : null
                         return (
                           <div
                             key={borrow.id}
-                            className="border border-gray-100 rounded-lg p-4 hover:bg-gray-50 transition-colors"
+                            className="border border-gray-100 rounded-xl p-5 bg-gray-50/30"
                           >
-                            <div className="flex items-start justify-between mb-3">
+                            <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3 mb-4">
                               <div>
-                                <h4 className="font-medium text-gray-900">
-                                  {borrow.requesterName}
-                                </h4>
-                                <p className="text-sm text-gray-500 mt-1">
-                                  项目: {borrow.projectName}
-                                </p>
+                                <div className="flex items-center gap-2 flex-wrap">
+                                  <h4 className="font-semibold text-gray-900">
+                                    {borrow.requesterName}
+                                  </h4>
+                                  <CurrentStageBadge status={borrow.status} requesterName={borrow.requesterName} />
+                                </div>
+                                <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-sm text-gray-500">
+                                  <span className="inline-flex items-center gap-1">
+                                    <CalendarDays className="w-3.5 h-3.5" />
+                                    {borrow.projectName}
+                                  </span>
+                                  {duration && (
+                                    <span className="inline-flex items-center gap-1">
+                                      <Clock className="w-3.5 h-3.5" />
+                                      借用时长: {duration}
+                                    </span>
+                                  )}
+                                </div>
                               </div>
-                              <span
-                                className={cn(
-                                  'px-2.5 py-1 text-xs font-medium rounded-full',
-                                  borrowStatus.className
+                            </div>
+
+                            <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+                              <div className="bg-white rounded-lg p-4 border border-gray-100 space-y-2 text-sm">
+                                <div className="flex justify-between">
+                                  <span className="text-gray-500">用途说明</span>
+                                  <span className="text-gray-700 text-right max-w-[60%]">{borrow.purpose}</span>
+                                </div>
+                                <div className="flex justify-between">
+                                  <span className="text-gray-500">申请时间</span>
+                                  <span className="text-gray-700">{formatDate(borrow.createdAt, 'YYYY-MM-DD HH:mm')}</span>
+                                </div>
+                                <div className="flex justify-between">
+                                  <span className="text-gray-500">预计归还</span>
+                                  <span className="text-gray-700">{formatDate(borrow.expectedReturnDate, 'YYYY-MM-DD')}</span>
+                                </div>
+                                {borrow.actualReturnDate && (
+                                  <div className="flex justify-between">
+                                    <span className="text-gray-500">实际归还</span>
+                                    <span className="text-gray-700">
+                                      {formatDate(borrow.actualReturnDate, 'YYYY-MM-DD HH:mm')}
+                                    </span>
+                                  </div>
                                 )}
-                              >
-                                {borrowStatus.label}
-                              </span>
-                            </div>
-                            <div className="grid grid-cols-3 gap-4 text-sm">
-                              <div>
-                                <span className="text-gray-500">用途</span>
-                                <p className="font-medium text-gray-900 mt-0.5 truncate">
-                                  {borrow.purpose}
-                                </p>
+                                {borrow.approvalComment && (
+                                  <div className="pt-2 border-t border-gray-100">
+                                    <span className="text-gray-500 block mb-1">审批意见</span>
+                                    <span className="text-gray-700">{borrow.approvalComment}</span>
+                                  </div>
+                                )}
                               </div>
-                              <div>
-                                <span className="text-gray-500">预计归还</span>
-                                <p className="font-medium text-gray-900 mt-0.5">
-                                  {formatDate(borrow.expectedReturnDate, 'YYYY-MM-DD')}
-                                </p>
-                              </div>
-                              <div>
-                                <span className="text-gray-500">申请时间</span>
-                                <p className="font-medium text-gray-900 mt-0.5">
-                                  {formatDate(borrow.createdAt, 'YYYY-MM-DD')}
-                                </p>
+
+                              <div className="bg-white rounded-lg p-4 border border-gray-100">
+                                <h5 className="text-sm font-medium text-gray-700 mb-2">流程追踪</h5>
+                                <BorrowProcessTimeline borrow={borrow} compact />
                               </div>
                             </div>
-                            {borrow.approvalComment && (
-                              <div className="mt-3 pt-3 border-t border-gray-100">
-                                <span className="text-sm text-gray-500">审批意见</span>
-                                <p className="text-sm text-gray-600 mt-1">
-                                  {borrow.approvalComment}
-                                </p>
-                              </div>
-                            )}
                           </div>
                         )
                       })}

@@ -100,3 +100,34 @@ export const formatPercent = (
   const percent = (value / total) * 100
   return `${percent.toFixed(decimals)}%`
 }
+
+export const calcDurationDays = (
+  startDate: string | Date | number,
+  endDate?: string | Date | number
+): number => {
+  const start = new Date(startDate).getTime()
+  const end = endDate ? new Date(endDate).getTime() : Date.now()
+  if (isNaN(start) || isNaN(end)) return 0
+  const diffMs = Math.max(0, end - start)
+  return Math.floor(diffMs / (1000 * 60 * 60 * 24))
+}
+
+export const formatDurationDays = (days: number): string => {
+  if (days <= 0) return '不到1天'
+  if (days < 30) return `${days}天`
+  const months = Math.floor(days / 30)
+  const remainingDays = days % 30
+  if (months < 12) {
+    return remainingDays > 0 ? `${months}个月${remainingDays}天` : `${months}个月`
+  }
+  const years = Math.floor(months / 12)
+  const remainingMonths = months % 12
+  return remainingMonths > 0 ? `${years}年${remainingMonths}个月` : `${years}年`
+}
+
+export const calcDaysRemaining = (targetDate: string | Date | number): number => {
+  const target = new Date(targetDate).getTime()
+  if (isNaN(target)) return 0
+  const diffMs = target - Date.now()
+  return Math.ceil(diffMs / (1000 * 60 * 60 * 24))
+}
